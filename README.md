@@ -1,6 +1,31 @@
-# 🛡️ Fraud Detection System
+# Credit card fraud detection API
 
-End-to-end ML fraud detection with a FastAPI inference service, SHAP explanations, drift monitoring, and a Streamlit dashboard.
+A FastAPI service scores transactions with XGBoost, explains the strongest feature contributions with SHAP and checks for changes in incoming data.
+
+![Precision and recall on the chronological test period](evaluation.svg)
+
+## What happens when the threshold is fixed in advance?
+
+The final **85,443 transactions** contain 108 fraud cases. At the threshold selected on validation data, the model caught **90 of 108** and flagged **263 of 85,335** legitimate transactions.
+
+| Test measure | Logistic regression | XGBoost |
+|---|---:|---:|
+| Average precision | 0.7671 | 0.7964 |
+| ROC AUC | 0.9773 | 0.9772 |
+
+The first 60% of transactions fit the scaler and models. The next 10% control early stopping and set the threshold at a maximum 1% validation false-positive rate. The last 30% measure performance. Equal timestamps stay together. The test false-positive rate was **0.308%** and recall was **83.33%**. Curve metrics at a target recall or false-positive rate describe the test curve separately.
+
+[Evaluation data](evaluation.json) · [Training code](train.py) · [Split tests](tests/test_temporal.py)
+
+This is a retrospective rerun. Earlier experiments used the last period for tuning. A fresh period would be needed for an independent prospective estimate. The bundled demo models predate this experiment. Run `python train.py` before serving to regenerate matching models and threshold.
+
+
+```mermaid
+flowchart LR
+    A[Transactions] --> B[Training scaler] --> C[XGBoost] --> D[FastAPI score]
+    C --> E[SHAP reasons]
+    A --> F[PSI and KS drift checks]
+```
 
 ## Project Structure
 
@@ -38,6 +63,7 @@ fraud-detection-api/
 ### 1. Install dependencies
 
 ```bash
+git clone https://github.com/Abhiraj-H/fraud-detection-api.git
 cd fraud-detection-api
 pip install -r requirements.txt
 ```
@@ -54,7 +80,7 @@ python train.py
 
 Output includes:
 - EDA summary (class imbalance, feature stats)
-- Time-based 70/30 split (no data leakage)
+- Time-based 60/10/30 split
 - Logistic Regression baseline metrics
 - XGBoost metrics: **PR-AUC**, Precision@Recall=80%, Recall@FPR=1%
 - All artefacts saved to `models/`
@@ -150,8 +176,8 @@ pytest tests/ -v
 ## Model Design
 
 - **Baseline**: Logistic Regression (`class_weight="balanced"`)
-- **Main**: XGBoost with `scale_pos_weight = neg/pos ≈ 577`
-- **Split**: Time-based 70/30 (no future data in training)
+- **Main**: XGBoost with `scale_pos_weight = neg/pos`
+- **Split**: Time-based 60/10/30 by transaction time
 - **Features**: V1–V28 (PCA), Time + Amount (StandardScaler)
 - **Explainability**: SHAP TreeExplainer — top-3 feature reasons per prediction
 

@@ -15,7 +15,7 @@ import warnings
 import numpy as np
 import pandas as pd
 import joblib
-import shap
+
 
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
@@ -77,13 +77,14 @@ def eda(df: pd.DataFrame) -> None:
 # 2.  Time-based train / test split
 # ─────────────────────────────────────────────────────────────────────────────
 def split_data(df: pd.DataFrame):
-    df = df.sort_values("Time").reset_index(drop=True)
-    split_idx = int(len(df) * 0.70)
-    train = df.iloc[:split_idx].reset_index(drop=True)
-    test  = df.iloc[split_idx:].reset_index(drop=True)
-    print(f"Train: {len(train):,} rows  (fraud: {train['Class'].sum():,})")
-    print(f"Test : {len(test):,} rows  (fraud: {test['Class'].sum():,})")
-    return train, test
+    df = df.sort_values("Time", kind="stable").reset_index(drop=True)
+    if df.Time.isna().any() or len(df) < 10:
+        raise ValueError("Need timestamped transactions")
+    cuts = [df.Time.searchsorted(df.Time.iloc[int(len(df) * f)]) for f in (.60, .70)]
+    parts = (df.iloc[:cuts[0]], df.iloc[cuts[0]:cuts[1]], df.iloc[cuts[1]:])
+    if any(part.Class.nunique() != 2 for part in parts):
+        raise ValueError("Both classes required in each chronological block")
+    return parts
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -112,7 +113,7 @@ def precision_at_recall(y_true, y_scores, target_recall: float = 0.80) -> float:
     idx = np.where(rec >= target_recall)[0]
     if len(idx) == 0:
         return 0.0
-    return float(prec[idx[0]])
+    return float(prec[idx[-1]])
 
 
 def recall_at_fpr(y_true, y_scores, target_fpr: float = 0.01) -> float:
@@ -140,7 +141,7 @@ def evaluate(name: str, y_true, y_scores) -> dict:
     print(f"  ROC-AUC                   : {roc_auc:.4f}")
     print(f"  Precision @ Recall=0.80   : {p80:.4f}")
     print(f"  Recall @ FPR=1%           : {rec1:.4f}")
-    print(f"  Threshold @ FPR=1%        : {thr1:.4f}")
+    print(f"  Test curve threshold (diagnostic only)        : {thr1:.4f}")
     return {
         "pr_auc": pr_auc, "roc_auc": roc_auc,
         "precision_at_recall_80": p80,
@@ -164,7 +165,7 @@ def train_logistic(X_train, y_train, X_test, y_test) -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 # 6.  Main model — XGBoost
 # ─────────────────────────────────────────────────────────────────────────────
-def train_xgboost(X_train, y_train, X_test, y_test) -> dict:
+def train_xgboost(X_train, y_train, X_valid, y_valid, X_test, y_test) -> dict:
     print("\n--- XGBoost ---")
     neg = (y_train == 0).sum()
     pos = (y_train == 1).sum()
@@ -186,11 +187,15 @@ def train_xgboost(X_train, y_train, X_test, y_test) -> dict:
     )
     xgb.fit(
         X_train, y_train,
-        eval_set=[(X_test, y_test)],
+        eval_set=[(X_valid, y_valid)],
         verbose=False,
     )
+    threshold = threshold_at_fpr(y_valid, xgb.predict_proba(X_valid)[:, 1])
     scores = xgb.predict_proba(X_test)[:, 1]
     metrics = evaluate("XGBoost", y_test, scores)
+    metrics.update(validation_threshold=threshold,
+                   fixed_recall=float((scores[y_test == 1] >= threshold).mean()),
+                   fixed_fpr=float((scores[y_test == 0] >= threshold).mean()))
     return {"model": xgb, "metrics": metrics, "scores": scores}
 
 
@@ -199,6 +204,7 @@ def train_xgboost(X_train, y_train, X_test, y_test) -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 def build_shap_explainer(xgb_model, X_train: pd.DataFrame):
     print("\n--- Building SHAP explainer ---")
+    import shap
     explainer = shap.TreeExplainer(xgb_model)
     sample = X_train.iloc[:5]
     sv = explainer.shap_values(sample)
@@ -250,7 +256,10 @@ def save_artifacts(
         "xgb_recall_at_fpr1":    xgb_metrics["recall_at_fpr_1pct"],
         "lr_pr_auc":             lr_metrics["pr_auc"],
         "lr_roc_auc":            lr_metrics["roc_auc"],
-        "threshold_at_1pct_fpr": xgb_metrics["threshold_at_fpr_1pct"],
+        "threshold_at_1pct_fpr": xgb_metrics["validation_threshold"],
+        "test_recall_fixed": xgb_metrics["fixed_recall"],
+        "test_fpr_fixed": xgb_metrics["fixed_fpr"],
+        "split": "chronological 60/10/30",
         "test_size":             int(len(y_test)),
         "test_fraud_count":      int(y_test.sum()),
         "pr_curve": {
@@ -284,11 +293,14 @@ def main():
 
     df = load_data()
     eda(df)
-    train, test = split_data(df)
+    train, valid, test = split_data(df)
     X_train, y_train, X_test, y_test, scaler = prepare_features(train, test)
 
+    X_valid = valid[FEATURE_COLS].copy()
+    X_valid[["Time", "Amount"]] = scaler.transform(X_valid[["Time", "Amount"]])
+    y_valid = valid.Class.to_numpy()
     lr_result  = train_logistic(X_train, y_train, X_test, y_test)
-    xgb_result = train_xgboost(X_train, y_train, X_test, y_test)
+    xgb_result = train_xgboost(X_train, y_train, X_valid, y_valid, X_test, y_test)
 
     explainer = build_shap_explainer(xgb_result["model"], X_train)
 
