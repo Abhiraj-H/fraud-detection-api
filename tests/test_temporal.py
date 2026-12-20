@@ -15,3 +15,10 @@ def test_threshold_and_recall():
     scores = [.9, .3, .8, .1]
     assert precision_at_recall(y, scores) == 1
     assert threshold_at_fpr(y, scores) == .8
+
+
+def test_review_queue():
+    from export_review import counts
+    index, rows = counts(np.array([.3, .1, .9]), np.array([1, 1, 0]), .3)
+    assert rows[index] == [.3, 1, 1]
+    assert all(a[1] >= b[1] and a[2] >= b[2] for a, b in zip(rows, rows[1:]))

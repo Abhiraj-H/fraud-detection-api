@@ -2,6 +2,8 @@
 
 A FastAPI service scores transactions with XGBoost, explains the strongest feature contributions with SHAP and checks for changes in incoming data.
 
+[Try the review queue simulator](https://abhiraj-h.github.io/fraud-detection-api/) · Move the threshold to compare workload, false alarms and missed fraud. The page uses precomputed aggregate counts. Rebuild it after training with `python export_review.py`.
+
 ![Precision and recall on the chronological test period](evaluation.svg)
 
 ## What happens when the threshold is fixed in advance?
