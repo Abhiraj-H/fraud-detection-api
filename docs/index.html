@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fraud review simulator · Abhiraj Hiwale</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:920px;padding:6vh 5%;color:#eaf3ff;background:#0b1930;font:17px/1.55 system-ui}main{margin:4vh 0;padding:5%;border:1px solid #344c68;border-radius:18px;background:#112541}h1{font-size:clamp(32px,5vw,54px);line-height:1.08;margin:.45em 0}small,a,label{color:#65e2c2}small{letter-spacing:2px;font-weight:700}p{color:#bfcee2}input{width:100%;accent-color:#65e2c2;margin:24px 0;cursor:pointer}section{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between}b{display:block;font-size:32px}button{border:none;background:#68e5c2;color:#0b1930;border-radius:8px;padding:12px 17px;font-weight:bold;cursor:pointer}#bar{height:18px;border-radius:5px;background:#fcaf77;margin:24px 0}#caught{color:#65e2c2}#false{color:#fcaf77}footer{font-size:14px}output{float:right}
+</style>
+<small>ABHIRAJ HIWALE &nbsp; / &nbsp; FRAUD DETECTION</small>
+<h1>How many alerts would you review?</h1>
+<p>Raise the score threshold to reduce the review queue. Watch how many fraud cases slip through as the queue shrinks.</p>
+<main>
+<label for="cut">XGBoost score threshold</label><output id="score" for="cut"></output>
+<input type="range" id="cut" min="0" step="1">
+<section aria-live="polite"><div>Review queue<b id="total"></b></div><div>Fraud caught<b id="caught"></b></div><div>False alarms<b id="false"></b></div><div>Fraud missed<b id="miss"></b></div></section>
+<div id="bar"></div><p id="summary"></p>
+<button id="reset">Reset to validation threshold</button></main>
+<footer>Retrospective test on 85,443 transactions, including 108 fraud cases. Only the default threshold was selected on validation data. Other settings explore test outcomes. This demo uses aggregate counts and accepts no transaction data. <a href="https://github.com/Abhiraj-H/fraud-detection-api">Method and limitations</a></footer>
+<script src="data.js"></script>
+<script>
+const el=id=>document.getElementById(id),cut=el('cut');
+function render(){
+ const [value,tp,fp]=results[+cut.value],n=tp+fp,precision=n?100*tp/n:0;
+ el('score').textContent=value.toFixed(6);
+ el('total').textContent=n.toLocaleString('en-US');
+ el('caught').textContent=tp;
+ el('false').textContent=fp;
+ el('miss').textContent=108-tp;
+ el('bar').style.background=n?'linear-gradient(90deg,#65e2c2 '+precision+'%,#fcaf77 '+precision+'%)':'#344c68';
+ el('summary').textContent=n?precision.toFixed(1)+'% of alerts are fraud. The queue contains '+(100*tp/108).toFixed(1)+'% of all fraud cases.':'The queue is empty. All 108 fraud cases go undetected.';
+}
+function reset(){cut.value=baseline;render()}
+cut.max=results.length-1;cut.oninput=render;el('reset').onclick=reset;reset()
+</script></html>
